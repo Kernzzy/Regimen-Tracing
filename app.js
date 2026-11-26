@@ -71,6 +71,19 @@
   }
   applyTheme();
 
+  /* ============================================================ habit colours */
+  const HUES = ['#10b981', '#6366f1', '#f59e0b', '#ec4899', '#0ea5e9', '#8b5cf6', '#f97316', '#84cc16'];
+  function assignColors(defs) {
+    const used = new Set(defs.filter((d) => d.color).map((d) => d.color));
+    defs.forEach((d, i) => {
+      if (d.color) return;
+      const free = HUES.find((h) => !used.has(h));
+      d.color = free || HUES[i % HUES.length];
+      used.add(d.color);
+    });
+    return defs;
+  }
+
   /* ================================================================= state */
   function normSession(s) { if (s && !s.exercises) s.exercises = {}; return s; }
   function normLog(l) {
@@ -78,7 +91,7 @@
     o.sessions = o.sessions && typeof o.sessions === 'object' ? o.sessions : {};
     Object.values(o.sessions).forEach(normSession);
     o.habitDays = o.habitDays && typeof o.habitDays === 'object' ? o.habitDays : {};
-    o.habitDefs = Array.isArray(o.habitDefs) ? o.habitDefs : JSON.parse(JSON.stringify(R.habits || []));
+    o.habitDefs = assignColors(Array.isArray(o.habitDefs) ? o.habitDefs : JSON.parse(JSON.stringify(R.habits || [])));
     o.custom = Array.isArray(o.custom) ? o.custom : [];
     return o;
   }
@@ -90,7 +103,10 @@
     today: dateStr(),
     date: dateStr(),                   // day shown on the Today tab
     hdate: dateStr(),                  // day shown on the Habits tab
-    tab: 'today',
+    tab: 'home',
+    homeSel: null,
+    homeW: 0,
+    fresh: true,
     changing: false,
     ready: false,
     sync: 'idle',
@@ -180,7 +196,7 @@
     Object.keys(rh).forEach((d) => { if (!(`h:${d}` in state.dirty)) state.log.habitDays[d] = rh[d]; });
     Object.keys(state.log.habitDays).forEach((d) => { if (!(`h:${d}` in state.dirty) && !(d in rh)) delete state.log.habitDays[d]; });
     if (!('meta' in state.dirty)) {
-      if (Array.isArray(r.habitDefs)) state.log.habitDefs = r.habitDefs;
+      if (Array.isArray(r.habitDefs)) state.log.habitDefs = assignColors(r.habitDefs);
       if (Array.isArray(r.custom)) state.log.custom = r.custom;
     }
   }
@@ -561,6 +577,7 @@
     const y = window.scrollY;
     let html;
     if (!state.ready) html = '<div class="splash">Loading your log…</div>';
+    else if (state.tab === 'home') html = viewHome();
     else if (state.tab === 'habits') html = viewHabits();
     else if (state.tab === 'progress') html = viewProgress();
     else if (state.tab === 'history') html = viewHistory();
@@ -574,6 +591,184 @@
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA') && view.contains(a)) { updateChrome(); return; }
     render(true);
+  }
+
+  /* ----------------------------------------------------------------- home */
+  const BRAND_A = '#4f7dff', BRAND_B = '#19d3b8', GYM_COLOR = '#f43f5e', ALL_COLOR = '#7c6cff';
+  const goalDefs = () => habitDefs().filter((d) => d.kind === 'check' || (d.target != null && d.mode !== 'track'));
+
+  function habitLevel(def, v) {
+    if (v == null) return 0;
+    if (def.kind === 'check') return v > 0 ? 4 : 0;
+    if (def.target == null || def.mode === 'track') return 3;
+    if (def.mode === 'atmost') return v <= def.target ? 4 : 1;
+    const r = v / def.target;
+    return r >= 1 ? 4 : r >= 0.75 ? 3 : r >= 0.5 ? 2 : 1;
+  }
+  function habitLabel(def, v) {
+    if (v == null) return 'Not logged';
+    if (def.kind === 'check') return v > 0 ? 'Done' : 'Not done';
+    const base = `${v} ${def.unit || ''}`.trim();
+    if (def.target == null || def.mode === 'track') return base;
+    return `${base} · ${habitHit(def, v) ? 'on target' : 'missed'}`;
+  }
+  function overallInfo(date) {
+    const defs = goalDefs();
+    const logged = defs.filter((d) => hv(date, d.id) != null).length;
+    const hits = defs.filter((d) => habitHit(d, hv(date, d.id))).length;
+    let level = 0;
+    if (defs.length && logged) { const f = hits / defs.length; level = f >= 1 ? 4 : f >= 0.67 ? 3 : f >= 0.34 ? 2 : 1; }
+    return { level, hits, total: defs.length, logged };
+  }
+  function gymInfo(date) {
+    const s = sessions()[date];
+    if (s && s.type === 'rest') return { level: 'rest', label: 'Rest day' };
+    if (hasWork(s)) {
+      const n = Object.keys(s.exercises).length;
+      return { level: n >= 6 ? 4 : n >= 4 ? 3 : n >= 2 ? 2 : 1, label: `${typeName(s.type)}, ${n} exercise${n === 1 ? '' : 's'}` };
+    }
+    return { level: 0, label: 'No workout' };
+  }
+  function perfectStreak() {
+    let n = 0, d = state.today;
+    if (overallInfo(d).level !== 4) d = shiftStr(d, -1);
+    while (overallInfo(d).level === 4 && n < 3650) { n++; d = shiftStr(d, -1); }
+    return n;
+  }
+  function gymWeekStreak() {
+    const dates = gymDates();
+    if (!dates.length) return 0;
+    let w = mondayOf(state.today), n = 0;
+    const inWeek = (m) => dates.some((d) => d >= m && d <= shiftStr(m, 6));
+    if (!inWeek(w)) w = shiftStr(w, -7);
+    while (inWeek(w) && n < 520) { n++; w = shiftStr(w, -7); }
+    return n;
+  }
+
+  function homeWeeks() {
+    const w = view.clientWidth || 0;
+    if (!w) return 20;
+    const avail = w - 32 - 34 - 30;   // main padding, card padding + border, weekday gutter
+    return Math.max(12, Math.min(52, Math.floor((avail + 3) / 16)));
+  }
+
+  function ghGrid(key, W, levelOf, labelOf) {
+    const start = shiftStr(mondayOf(state.today), -7 * (W - 1));
+    let months = '', lastM = -1, lastCol = -10;
+    for (let c = 0; c < W; c++) {
+      const m = parseDate(shiftStr(start, c * 7)).getMonth();
+      if (m !== lastM) {
+        if (c === 0 || c - lastCol >= 3) {
+          months += `<span style="grid-column:${c + 1} / span ${Math.min(3, W - c)}">${parseDate(shiftStr(start, c * 7)).toLocaleDateString('en-IN', { month: 'short' })}</span>`;
+          lastCol = c;
+        }
+        lastM = m;
+      }
+    }
+    const sel = state.homeSel && state.homeSel.key === key ? state.homeSel.date : null;
+    let cells = '';
+    for (let c = 0; c < W; c++) {
+      for (let r = 0; r < 7; r++) {
+        const d = shiftStr(start, c * 7 + r);
+        if (d > state.today) { cells += '<i class="gc fut"></i>'; continue; }
+        const lv = levelOf(d);
+        let cls = 'gc ' + (lv === 'rest' ? 'rest' : 'c' + lv);
+        if (d === state.today) cls += ' today';
+        if (d === sel) cls += ' sel';
+        cells += `<i class="${cls}" data-act="h-cell" data-key="${esc(key)}" data-date="${d}" title="${esc(fmtDate(d) + ' · ' + labelOf(d))}"></i>`;
+      }
+    }
+    const days = ['Mon', '', 'Wed', '', 'Fri', '', ''].map((t) => `<span>${t}</span>`).join('');
+    return `<div class="gh" style="--W:${W}"><div class="gh-m">${months}</div><div class="gh-d" aria-hidden="true">${days}</div><div class="gh-g">${cells}</div></div>`;
+  }
+
+  function ghCard(o, W) {
+    const sel = state.homeSel && state.homeSel.key === o.key ? state.homeSel.date : null;
+    const cap = sel
+      ? `<span class="gh-cap on"><b>${esc(fmtDate(sel))}</b> ${esc(o.labelOf(sel))} <button type="button" data-act="h-edit-day" data-key="${esc(o.key)}" data-date="${sel}">Edit</button></span>`
+      : '<span class="gh-cap">Tap a square to see that day.</span>';
+    const chips = o.chips.filter(Boolean).map((c) => `<span class="chip">${esc(c)}</span>`).join('');
+    return `<section class="gh-card" style="--hc:${o.color}" aria-label="${esc(o.title)} daily grid">
+      <div class="gh-top"><div><h3>${esc(o.title)}</h3><p>${esc(o.sub)}</p></div><div class="chips">${chips}</div></div>
+      ${ghGrid(o.key, W, o.levelOf, o.labelOf)}
+      <div class="gh-foot">${cap}<span class="gh-leg" aria-hidden="true">Less<i class="gc c0"></i><i class="gc c1"></i><i class="gc c2"></i><i class="gc c3"></i><i class="gc c4"></i>More</span></div>
+    </section>`;
+  }
+
+  function todayRing(done, total) {
+    const C = 2 * Math.PI * 50;
+    const f = total ? done / total : 0;
+    return `<svg class="ring${state.fresh ? ' anim' : ''}" viewBox="0 0 120 120" role="img" aria-label="${total ? `${done} of ${total} habits on target today` : 'No habit goals yet'}">
+      <defs><linearGradient id="rg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${BRAND_A}"/><stop offset="1" stop-color="${BRAND_B}"/></linearGradient></defs>
+      <circle class="ring-bg" cx="60" cy="60" r="50"/>
+      ${f > 0 ? `<circle class="ring-fg" cx="60" cy="60" r="50" stroke="url(#rg)" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 60 60)"/>` : ''}
+      <text class="ring-n" x="60" y="62" text-anchor="middle">${total ? `${done}/${total}` : '–'}</text>
+      <text class="ring-l" x="60" y="80" text-anchor="middle">${total ? 'on target' : 'no goals'}</text></svg>`;
+  }
+
+  function viewHome() {
+    const W = homeWeeks();
+    state.homeW = W;
+    const today = state.today;
+    const hr = new Date().getHours();
+    const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
+    const ov = overallInfo(today);
+    const ts = sessions()[today];
+    const wk = gymDates().filter((d) => d >= mondayOf(today)).length;
+    let best = null;
+    goalDefs().forEach((d) => { const n = habitStreak(d); if (n > 0 && (!best || n > best.n)) best = { n, name: d.name }; });
+    let perfect30 = 0;
+    for (let i = 0; i < 30; i++) if (overallInfo(ago(i)).level === 4) perfect30++;
+    const todayBtn = hasWork(ts) ? `Continue ${typeName(ts.type)}` : (ts && ts.type === 'rest' ? 'Rest day logged' : 'Log workout');
+
+    const hero = `<section class="hero">
+      <div class="hero-l">${todayRing(ov.hits, ov.total)}
+        <div><h1>${greet}</h1><p>${esc(fmtDate(today, true))}</p>
+        <p class="hero-s">${hasWork(ts) ? `${esc(typeName(ts.type))} logged today.` : ts && ts.type === 'rest' ? 'Rest day.' : 'No workout logged yet.'}</p></div></div>
+      <div class="hero-r">
+        <div class="tiles">
+          <div class="tile"><b>${wk}</b><span>Workouts this week</span></div>
+          <div class="tile"><b>${best ? best.n : 0}</b><span>${best ? esc(best.name) + ' streak' : 'Best habit streak'}</span></div>
+          <div class="tile"><b>${perfect30}</b><span>Perfect days, 30d</span></div>
+        </div>
+        <div class="hero-btns"><button type="button" class="btn" data-act="go-tab" data-tab="today">${esc(todayBtn)}</button>
+          <button type="button" class="btn alt" data-act="go-tab" data-tab="habits">Log habits</button></div>
+      </div></section>`;
+
+    const cards = [];
+    if (goalDefs().length) {
+      cards.push(ghCard({
+        key: 'all', title: 'All habits', color: ALL_COLOR,
+        sub: 'Each square is how many of your goals you hit that day',
+        chips: [perfectStreak() ? `${perfectStreak()} day perfect streak` : '', `${perfect30} perfect in 30d`],
+        levelOf: (d) => overallInfo(d).level,
+        labelOf: (d) => { const o = overallInfo(d); return o.logged ? `${o.hits} of ${o.total} on target` : 'Nothing logged'; },
+      }, W));
+    }
+    const gTotal = gymDates().length, gws = gymWeekStreak();
+    cards.push(ghCard({
+      key: 'gym', title: 'Workouts', color: GYM_COLOR,
+      sub: 'Darker means more exercises logged. Hollow is a rest day',
+      chips: [`${wk} this week`, `${gTotal} total`, gws ? `${gws} week streak` : ''],
+      levelOf: (d) => gymInfo(d).level, labelOf: (d) => gymInfo(d).label,
+    }, W));
+    habitDefs().forEach((def) => {
+      const st = habitStats(def, 30), sk = habitStreak(def);
+      const track = def.kind === 'number' && (def.mode === 'track' || def.target == null);
+      let chips;
+      if (track) {
+        const lastD = [...Array(120).keys()].map((i) => ago(i)).find((d) => hv(d, def.id) != null);
+        chips = [lastD ? `Latest ${hv(lastD, def.id)} ${def.unit}` : '', st ? `${st.hits} of ${st.days} days logged` : ''];
+      } else chips = [sk >= 1 ? `${sk} day streak` : '', st ? `${st.pct}% last 30d` : ''];
+      cards.push(ghCard({
+        key: def.id, title: def.name, color: def.color || ALL_COLOR, sub: goalText(def), chips,
+        levelOf: (d) => habitLevel(def, hv(d, def.id)),
+        labelOf: (d) => habitLabel(def, hv(d, def.id)),
+      }, W));
+    });
+    if (state.fresh) state.fresh = false;
+    return hero + `<div class="gh-list">${cards.join('')}</div>` +
+      (!habitDefs().length ? '<p class="hint">Add habits from the Habits tab and each one gets its own grid here.</p>' : '');
   }
 
   /* ---------------------------------------------------------------- today */
@@ -707,7 +902,7 @@
       <div><b>${isToday ? 'Today' : esc(fmtDate(d))}</b><span>${esc(fmtDate(d, true))}</span></div>
       <button type="button" data-act="h-next" aria-label="Next day" ${isToday ? 'disabled' : ''}>›</button></div>`;
     if (!defs.length) html += '<div class="empty"><h2>No habits yet</h2><p>Add the things you want to track every day: water, protein, sleep, stretching, anything.</p></div>';
-    html += defs.map((def) => habitCard(def, d)).join('');
+    html += '<div class="hgrid">' + defs.map((def) => habitCard(def, d)).join('') + '</div>';
     html += '<button type="button" class="add big" data-act="h-manage">Add or edit habits</button>';
     return html;
   }
@@ -737,7 +932,7 @@
         <button type="button" class="step" data-act="h-inc" aria-label="Increase">+</button></div>
         ${def.target != null && def.mode !== 'track' ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}`;
     }
-    return `<article class="hb${hit ? ' hit' : ''}" data-h="${esc(def.id)}">
+    return `<article class="hb${hit ? ' hit' : ''}" data-h="${esc(def.id)}" style="--hc:${def.color || '#6366f1'}">
       <div class="hb-top"><div><div class="hb-name">${esc(def.name)}</div><div class="hb-sub">${esc(subBits.join(' · '))}</div></div>
         <span class="hb-ok" aria-hidden="true">${CHECK}</span></div>
       ${ctl}<div class="dots" aria-label="Last 7 days">${dots}</div></article>`;
@@ -776,8 +971,8 @@
 
   function insightsCard() {
     const list = insights();
-    if (!list.length) return '<section class="card"><h2>Insights</h2><p class="hint">Log a few sessions and habits. Patterns, personal bests and stalls show up here.</p></section>';
-    return `<section class="card"><h2>Insights</h2><ul class="ins">${list.map((i) => `<li class="${i.tone}"><b>${esc(i.title)}</b><span>${esc(i.body)}</span></li>`).join('')}</ul></section>`;
+    if (!list.length) return '<section class="card span2"><h2>Insights</h2><p class="hint">Log a few sessions and habits. Patterns, personal bests and stalls show up here.</p></section>';
+    return `<section class="card span2"><h2>Insights</h2><ul class="ins">${list.map((i) => `<li class="${i.tone}"><b>${esc(i.title)}</b><span>${esc(i.body)}</span></li>`).join('')}</ul></section>`;
   }
 
   function liftCard() {
@@ -856,7 +1051,7 @@
     if (!gymDates().length && !anyHabit) {
       return '<div class="empty"><h2>Nothing to chart yet</h2><p>Log a workout or a habit and your progress shows up here: lift charts, a training heatmap, habit trends and insights.</p></div>';
     }
-    return insightsCard() + liftCard() + consistencyCard() + habitTrendCard();
+    return '<div class="cols">' + insightsCard() + liftCard() + consistencyCard() + habitTrendCard() + '</div>';
   }
 
   /* -------------------------------------------------------------- history */
@@ -884,7 +1079,7 @@
       if (!list.length) html += '<p class="best">No sessions with this exercise yet.</p>';
     }
 
-    html += list.map((d) => {
+    html += '<div class="hgrid">' + list.map((d) => {
       const s = sessions()[d];
       const names = Object.keys(s.exercises).filter((n) => !state.filter || n === state.filter);
       const lines = names.map((n) => {
@@ -896,7 +1091,7 @@
         <ul>${lines}</ul>${s.note ? `<p class="hs-note">${esc(s.note)}</p>` : ''}
         <div class="hs-act"><button type="button" data-act="hs-edit">Edit</button><button type="button" class="del" data-act="hs-del">Delete</button></div>
       </article>`;
-    }).join('');
+    }).join('') + '</div>';
     return html;
   }
 
@@ -1005,6 +1200,23 @@
     },
     'h-manage'() { openHabitSheet(); },
     'p-metric'(el) { state.prog.metric = el.dataset.m; render(true); },
+    'go-tab'(el) {
+      state.tab = el.dataset.tab; state.changing = false;
+      if (state.tab === 'today') state.date = state.today;
+      if (state.tab === 'habits') state.hdate = state.today;
+      render();
+    },
+    'h-cell'(el) {
+      const cur = state.homeSel;
+      state.homeSel = cur && cur.key === el.dataset.key && cur.date === el.dataset.date ? null : { key: el.dataset.key, date: el.dataset.date };
+      render(true);
+    },
+    'h-edit-day'(el) {
+      const d = el.dataset.date;
+      if (el.dataset.key === 'gym') { state.date = d; state.tab = 'today'; state.changing = false; }
+      else { state.hdate = d; state.tab = 'habits'; }
+      render();
+    },
   };
 
   function stepHabit(el, dir) {
@@ -1064,6 +1276,13 @@
   }));
   $('#gear').addEventListener('click', openSettings);
   $('#sync').addEventListener('click', () => { if (!hasToken()) openSettings(); else flush(); });
+
+  let rzTimer = null;
+  window.addEventListener('resize', () => {
+    if (state.tab !== 'home' || !state.ready) return;
+    clearTimeout(rzTimer);
+    rzTimer = setTimeout(() => { if (homeWeeks() !== state.homeW) render(true); }, 150);
+  });
 
   window.addEventListener('online', () => { if (Object.keys(state.dirty).length) flush(); });
   document.addEventListener('visibilitychange', async () => {
@@ -1226,9 +1445,10 @@
         let id = slug(name); const used = new Set(habitDefs().map((h) => h.id));
         while (used.has(id)) id += '-' + Math.random().toString(36).slice(2, 5);
         habitDefs().push(Object.assign({ id }, out));
+        assignColors(habitDefs());
       } else {
         const i = habitDefs().findIndex((h) => h.id === hEdit);
-        if (i >= 0) habitDefs()[i] = Object.assign({ id: hEdit }, out);
+        if (i >= 0) habitDefs()[i] = Object.assign({ id: hEdit, color: habitDefs()[i].color }, out);
       }
       touch('meta'); hEdit = null; renderHabitSheet();
     }
@@ -1315,6 +1535,7 @@
 
   /* ==================================================================== boot */
   async function init() {
+    try { if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) { /* ignore */ }
     render();
     updateChrome();
     const pulled = pull().catch((e) => { setSync(e.message === 'Offline' ? 'offline' : 'error', e.message); });
