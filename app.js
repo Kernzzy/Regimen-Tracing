@@ -60,7 +60,7 @@
     return { owner: m[1], repo: seg && !/\.html?$/i.test(seg) ? seg : `${m[1]}.github.io` };
   }
   const detected = detectRepo();
-  const cfg = Object.assign({ owner: '', repo: '', branch: '', path: 'data/log.json', token: '', theme: 'auto' }, lsGet(KEYS.cfg, {}));
+  const cfg = Object.assign({ owner: '', repo: '', branch: '', path: 'data/log.json', token: '', theme: 'dark' }, lsGet(KEYS.cfg, {}));
   if (!cfg.owner) cfg.owner = detected.owner;
   if (!cfg.repo) cfg.repo = detected.repo;
   if (!cfg.path) cfg.path = 'data/log.json';
@@ -594,7 +594,7 @@
   }
 
   /* ----------------------------------------------------------------- home */
-  const BRAND_A = '#4f7dff', BRAND_B = '#19d3b8', GYM_COLOR = '#f43f5e', ALL_COLOR = '#7c6cff';
+  const BRAND_A = '#f6dc7a', BRAND_B = '#e0a020', GYM_COLOR = '#ff4d4d', ALL_COLOR = '#e8c547';
   const goalDefs = () => habitDefs().filter((d) => d.kind === 'check' || (d.target != null && d.mode !== 'track'));
 
   function habitLevel(def, v) {
@@ -709,6 +709,7 @@
   function viewHome() {
     const W = homeWeeks();
     state.homeW = W;
+    const fresh = state.fresh;
     const today = state.today;
     const hr = new Date().getHours();
     const greet = hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening';
@@ -767,7 +768,7 @@
       }, W));
     });
     if (state.fresh) state.fresh = false;
-    return hero + `<div class="gh-list">${cards.join('')}</div>` +
+    return hero + `<div class="gh-list${fresh ? ' reveal' : ''}">${cards.join('')}</div>` +
       (!habitDefs().length ? '<p class="hint">Add habits from the Habits tab and each one gets its own grid here.</p>' : '');
   }
 
