@@ -1,7 +1,7 @@
 {"version":2,"unit":"kg","custom":[],"habitDefs":[{"id":"protein","color":"#10b981","name":"Gripper","kind":"check"},{"id":"sleep","color":"#f59e0b","name":"Journal","kind":"check"},{"id":"meditation","name":"Meditation","kind":"check","color":"#6366f1"}],"sessions":{
 "2026-11-30":{"type":"push-a","exercises":{"Barbell Bench Press":{"sets":[{"w":12.5,"r":10},{"w":10,"r":12},{"w":7.5,"r":15}]},"Incline Bench Press":{"sets":[{"w":10,"r":8},{"w":7.5,"r":15},{"w":7.5,"r":15}]},"Pec Deck":{"sets":[{"w":25,"r":20},{"w":30,"r":15},{"w":30,"r":15}]},"Cable Fly":{"sets":[{"w":10,"r":20},{"w":15,"r":15},{"w":15,"r":15}]},"Rope Pushdown":{"sets":[{"w":15,"r":15},{"w":15,"r":15},{"w":15,"r":15}]}}},
 "2026-12-01":{"type":"pull-a","exercises":{"Push-ups":{"sets":[]},"Wide Grip Lat Pulldown":{"sets":[{"w":30,"r":10},{"w":25,"r":15},{"w":25,"r":10}]},"Close Grip Lat Pulldown":{"sets":[{"w":25,"r":15},{"w":30,"r":15},{"w":30,"r":12}]},"Seated Cable Row":{"sets":[{"w":25,"r":15},{"w":30,"r":15},{"w":30,"r":15}]},"Hammer Curl":{"sets":[{"w":7.5,"r":15},{"w":7.5,"r":15},{"w":7.5,"r":15}]}}},
-"2026-12-02":{"type":"shoulders","exercises":{"Shoulder Press Machine":{"sets":[{"w":12.5,"r":15},{"w":10,"r":15},{"w":12.5,"r":15}]},"Dumbbell Lateral Raise":{"sets":[{"w":5,"r":20}]}}}
+"2026-12-02":{"type":"shoulders","exercises":{"Shoulder Press Machine":{"sets":[{"w":12.5,"r":15},{"w":10,"r":15},{"w":12.5,"r":15}]},"Dumbbell Lateral Raise":{"sets":[{"w":5,"r":20},{"w":7.5}]}}}
 },"habitDays":{
 "2026-11-30":{"protein":1,"sleep":1,"meditation":1},
 "2026-12-01":{"meditation":1,"protein":1,"sleep":1},
